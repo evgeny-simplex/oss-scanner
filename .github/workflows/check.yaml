@@ -30,3 +30,6 @@ jobs:
 
       - name: Run the tests in the built image without a network
         run: docker run --rm --network none oss-scanner-check/built:ajv bash -c 'AJV_FULL_TEST=true timeout 1200 npm run test-spec'
+
+      - name: Run the RE2 tests by name without a network
+        run: docker run --rm --network none oss-scanner-check/built:ajv bash -c 'npm --version && ls -l node_modules/re2/build/Release/re2.node && TS_NODE_PROJECT=spec/tsconfig.json npx mocha -r ts-node/register spec/issues/1683_re2_engine.spec.ts spec/issues/cve_2025_69873_redos_attack.spec.ts'
