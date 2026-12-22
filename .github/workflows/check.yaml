@@ -2,7 +2,7 @@ name: "Check"
 
 on:
   push:
-    branches: [ep/enrol-ajv-ci]
+    branches: ["ep/enrol-*-ci"]
 
 permissions:
   contents: read
@@ -16,6 +16,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Name the project
+        id: project
+        run: |
+          name=${GITHUB_REF_NAME#ep/enrol-}
+          echo "name=${name%-ci}" >> "$GITHUB_OUTPUT"
+
       - name: Make room and install PyYAML
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -25,11 +31,24 @@ jobs:
       - name: Validate the projects
         run: python3 tools/validate.py
 
-      - name: Build projects/ajv with tools/check
-        run: python3 tools/check --no-shell ajv < /dev/null
+      - name: Build the project with tools/check
+        env:
+          NAME: ${{ steps.project.outputs.name }}
+        run: python3 tools/check --no-shell "$NAME" < /dev/null
 
       - name: Run the tests in the built image without a network
-        run: docker run --rm --network none oss-scanner-check/built:ajv bash -c 'AJV_FULL_TEST=true timeout 1200 npm run test-spec'
-
-      - name: Run the RE2 tests by name without a network
-        run: docker run --rm --network none oss-scanner-check/built:ajv bash -c 'npm --version && ls -l node_modules/re2/build/Release/re2.node && TS_NODE_PROJECT=spec/tsconfig.json npx mocha -r ts-node/register spec/issues/1683_re2_engine.spec.ts spec/issues/cve_2025_69873_redos_attack.spec.ts'
+        env:
+          NAME: ${{ steps.project.outputs.name }}
+        run: |
+          case "$NAME" in
+            ajv)
+              tests='AJV_FULL_TEST=true timeout 1200 npm run test-spec'
+              named='TS_NODE_PROJECT=spec/tsconfig.json npx mocha -r ts-node/register spec/issues/1683_re2_engine.spec.ts spec/issues/cve_2025_69873_redos_attack.spec.ts' ;;
+            ajv-v6)
+              tests='timeout 1200 npm run test-spec'
+              named='npx mocha spec/issues/cve_2025_69873.spec.js spec/options/regExp.spec.js spec/issues/format_prototype_pollution.spec.js' ;;
+            *)
+              echo "::error::No tests listed for $NAME"
+              exit 1 ;;
+          esac
+          docker run --rm --network none "oss-scanner-check/built:$NAME" bash -c "npm --version && ls -l node_modules/re2/build/Release/re2.node && $tests && $named"
